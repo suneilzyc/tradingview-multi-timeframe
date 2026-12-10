@@ -1,5 +1,4 @@
 # TradingView 多周期看盘台
-
 一个单文件网页，把 **同一标的的多个时间周期 K 线**放在一屏里实时看，用来做多周期共振判断、盯收盘、找进场点位。
 
 打开 `index.html` 即用，无需构建、无需安装、无后端。所有图表由 TradingView 官方嵌入式组件渲染，行情为实时数据。
@@ -260,3 +259,38 @@ new TradingView.widget({
 ## License
 
 私有项目，未声明开源许可。
+---
+
+## 盯盘脚本（可选）
+
+`scripts/st_watch.py` 是一个零依赖的 Python 3 脚本，直接从交易所公开接口拉 K 线、本地计算指标，用来替代「截图看图」那种不靠谱的盯盘方式。
+
+```bash
+python3 scripts/st_watch.py BTCUSDT 5m          # 打印状态
+python3 scripts/st_watch.py BTCUSDT 5m --notify # 有事件时弹 macOS 通知
+```
+
+- 数据源：`data-api.binance.vision`（Binance 公共行情），失败时自动回退 gate.io 接口。
+- 指标：1h 与执行周期各算一套 SuperTrend(10,3)，执行周期另算 RSI(14)、CCI(20)。
+- **只用已收盘的 K 线**，最后一根未收盘数据会被丢弃，所以信号不会中途闪烁。
+- 输出：现价、1h/5m 方向、两条 ST 线位置、止损空间、触发事件、`ALERT=1/0`。
+
+**判定规则**
+
+| 情形 | 含义 |
+| --- | --- |
+| 1h ST 翻向 | 方向改变，平掉反向仓、止损出局 |
+| 5m 与 1h 同向翻转 | 顺势入场 |
+| 同向且价格未破 5m ST 线 | 持仓中可做 T：回踩加、反弹减，止损跟 5m ST |
+| 1h 与 5m 方向不一致 | 空仓等共振 |
+
+**每 5 分钟自动跑（macOS launchd）**
+
+`~/Library/LaunchAgents/com.suneil.stwatch.plist`，`StartInterval=300`，日志在 `~/Library/Logs/stwatch.log`。只有真实事件（ST 翻转、RSI/CCI 穿越）才会推送通知，不会每 5 分钟打扰。
+
+```bash
+launchctl unload ~/Library/LaunchAgents/com.suneil.stwatch.plist   # 停
+launchctl load   ~/Library/LaunchAgents/com.suneil.stwatch.plist   # 启
+```
+
+> 平台侧的定时任务最小间隔是 1 小时，做不了 5 分钟级盯盘，所以高频部分放在本地 launchd；平台侧只保留每小时一次的文字复盘。
