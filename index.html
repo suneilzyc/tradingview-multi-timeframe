@@ -157,6 +157,7 @@
     </div>
     <button class="ghost" id="toggle"><span id="tgsym">⌃</span><span id="tgtxt">收起</span></button>
     <button class="ghost" id="max"><span>⛶</span><span>最大化</span></button>
+    <button class="ghost" id="reload" title="整页刷新，恢复到默认状态"><span>⟳</span><span>刷新</span></button>
   </div>
 
   <div class="bar" id="extra">
@@ -741,6 +742,11 @@
     layout();
   }
   maxBtn.addEventListener('click', function(){ setMax(true); });
+
+  /* ---------- 整页刷新 ---------- */
+  document.getElementById('reload').addEventListener('click', function(){
+    location.reload();
+  });
   restore.addEventListener('click', function(){ setMax(false); });
   document.addEventListener('keydown', function(e){
     if (e.key === 'Escape' && document.body.classList.contains('maxhead')) { setMax(false); }
