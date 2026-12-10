@@ -216,19 +216,51 @@ def analyze(symbol, tf="5m"):
     bias = "做多" if dir1 == 1 else "做空"
     action = "观望"
 
-    if aligned and flip5:
-        action = f"顺势{('做多' if dir5 == 1 else '做空')}（{tf} 与 1h 同向翻）"
-    elif aligned and r_last is not None and 30 <= r_last <= 70:
-        pas = ((dir5 == 1 and r_last <= 55) or (dir5 == -1 and r_last >= 45))
-        if pas:
-            action = f"{bias}持仓中，{tf} 未破 ST 线，可顺势做T（回踩加、反弹减，止损跟 {tf} ST）"
-
-    if not aligned:
-        action = f"多空不同向（1h {('多' if dir1 == 1 else '空')} / {tf} {('多' if dir5 == 1 else '空')}），空仓等共振"
-
     stop5 = line5
     stop1 = line1
     risk_pct = abs(price - stop5) / price * 100 if price else 0
+
+    # ---- ATR 量化的做T区间 ----
+    atr5 = atr_rma(h5, l5, c5, ST_LEN)[i5]
+    dist_atr = 0.0
+    zone_txt = ""
+    state = ""
+    add_lo = add_hi = red1 = red2 = 0.0
+    if atr5:
+        if dir5 == 1:
+            dist_atr = (price - line5) / atr5
+            add_lo, add_hi = line5, line5 + 0.3 * atr5
+            red1, red2 = line5 + 1.5 * atr5, line5 + 2.5 * atr5
+        else:
+            dist_atr = (line5 - price) / atr5
+            add_lo, add_hi = line5 - 0.3 * atr5, line5
+            red1, red2 = line5 - 1.5 * atr5, line5 - 2.5 * atr5
+
+        if dist_atr <= 0.3:
+            state = "贴线（回踩加仓区）"
+        elif dist_atr < 1.5:
+            state = "正常持有区"
+        else:
+            state = "远离（减仓区）"
+
+        if dir5 == 1:
+            r1_flag = "✓已越过" if price >= red1 else ""
+            r2_flag = "✓已越过" if price >= red2 else ""
+        else:
+            r1_flag = "✓已越过" if price <= red1 else ""
+            r2_flag = "✓已越过" if price <= red2 else ""
+
+        zone_txt = (f"加仓 {add_lo:.4f}~{add_hi:.4f} | "
+                    f"减仓 {red1:.4f}（1/3）{r1_flag}、{red2:.4f}（再1/3）{r2_flag} | "
+                    f"止损 {line5:.4f}（收盘破线）")
+
+    # 只有同向才建议做 T
+    if aligned and not flip5:
+        action = f"{bias}持仓中，当前位置：{state}；可做T（回踩加、远离减、破线止损）"
+    elif aligned and flip5:
+        action = f"顺势{('做多' if dir5 == 1 else '做空')}（{tf} 与 1h 同向翻）"
+    if not aligned:
+        action = f"多空不同向（1h {('多' if dir1 == 1 else '空')} / {tf} {('多' if dir5 == 1 else '空')}），空仓等共振，下方区间仅作参考"
 
     lines = []
     now = datetime.now(CST).strftime("%m-%d %H:%M")
@@ -237,7 +269,9 @@ def analyze(symbol, tf="5m"):
     lines.append(f"{tf} 方向: {'多头' if dir5 == 1 else '空头'} | ST 线 {line5:.4f} | 止损空间 {risk_pct:.2f}%")
     r_txt = f"{r_last:.1f}" if r_last is not None else "-"
     c_txt = f"{cc_last:.0f}" if cc_last is not None else "-"
-    lines.append(f"{tf} RSI {r_txt} | CCI {c_txt}")
+    lines.append(f"{tf} RSI {r_txt} | CCI {c_txt} | ATR {atr5:.4f} | 距线 {dist_atr:.2f} ATR（{state}）")
+    if zone_txt:
+        lines.append(f"做T价位: {zone_txt}")
     lines.append(f"判定: {action}")
     if events:
         lines.append("触发事件: " + "；".join(events))
@@ -280,8 +314,9 @@ def main():
     print(report)
     print("ALERT=" + ("1" if alert else "0"))
     if do_notify and alert:
-        head = report.splitlines()
-        summary = " | ".join(x.strip() for x in head[1:3])
+        head = [x.strip() for x in report.splitlines()]
+        keep = [x for x in head if x.startswith(("1h", "5m", "3m", "做T价位"))]
+        summary = " / ".join(keep)[:180]
         notify("盯盘信号 " + symbol, summary)
 
 
