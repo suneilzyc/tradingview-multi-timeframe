@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TradingView 多周期看盘</title>
+<style>
+  :root{
+    --bg:#0f1216; --panel:#161b22; --line:#242c37; --txt:#e6edf3; --muted:#8b98a5; --accent:#2962ff;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    margin:0; background:var(--bg); color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  /* ---------- 顶栏 ---------- */
+  header{
+    flex:0 0 auto; z-index:20; background:rgba(15,18,22,.97);
+    border-bottom:1px solid var(--line); padding:8px 14px;
+  }
+  .bar{display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center;}
+  #extra{margin-top:8px; padding-top:8px; border-top:1px solid #1c232c;}
+  body.collapsed #extra{display:none;}
+  .brand{display:flex; align-items:baseline; gap:8px; white-space:nowrap;}
+  .brand b{font-size:14.5px; font-weight:600; letter-spacing:.3px;}
+  .brand em{font-style:normal; font-size:11.5px; color:#68737f;}
+  .spacer{flex:1 1 auto;}
+  .group{display:flex; align-items:center; gap:7px;}
+  .glabel{font-size:11.5px; color:#74808d; letter-spacing:.4px; white-space:nowrap;}
+  .sep{width:1px; height:18px; background:#242c37; margin:0 3px;}
+  input[type=text], select{
+    background:#0b0e12; border:1px solid var(--line); color:var(--txt);
+    padding:0 9px; border-radius:6px; font-size:12.5px; outline:none; height:29px;
+  }
+  input[type=text]{width:200px;}
+  input[type=text]:focus, select:focus{border-color:var(--accent);}
+  button{
+    background:#1d2530; color:var(--txt); border:1px solid var(--line);
+    padding:0 11px; height:29px; border-radius:6px; font-size:12.5px; cursor:pointer;
+    display:inline-flex; align-items:center; gap:5px;
+  }
+  button:hover{background:#243040;}
+  button.primary{background:var(--accent); border-color:var(--accent); color:#fff;}
+  button.primary:hover{background:#1e50d8;}
+  button.ghost{background:transparent; border-color:#222b36; color:var(--muted);}
+  button.ghost:hover{color:var(--txt); background:#1d2530;}
+  .presets{display:flex; flex-wrap:wrap; gap:5px;}
+  .presets button{height:25px; padding:0 9px; font-size:12px; color:var(--muted); background:transparent; border-color:#222b36;}
+  .presets button:hover{color:var(--txt); background:#1d2530;}
+  .presets button.on{color:#d3e2ff; border-color:#2f5fd8; background:rgba(41,98,255,.14);}
+  .cats{display:flex; flex-wrap:wrap; gap:4px;}
+  .cats button{
+    height:25px; padding:0 10px; font-size:12px; border-radius:999px;
+    background:transparent; border:1px solid #202833; color:#74808d;
+  }
+  .cats button:hover{color:var(--txt); background:#1a212b;}
+  .cats button.on{color:#fff; background:#22304a; border-color:#2f5fd8;}
+  .popwrap{position:relative;}
+  .pop{
+    position:absolute; top:34px; right:0; z-index:80; width:230px;
+    background:#141a22; border:1px solid #2a3441; border-radius:8px;
+    box-shadow:0 10px 26px rgba(0,0,0,.5); padding:9px 10px;
+  }
+  .pop .ptitle{font-size:11.5px; color:#74808d; margin-bottom:7px;}
+  .pop .plist{display:flex; flex-wrap:wrap; gap:6px;}
+  .pop .pitem{
+    font-size:12px; padding:4px 9px; border-radius:999px; cursor:pointer;
+    border:1px solid #28323e; background:#0f151c; color:#74808d; user-select:none;
+  }
+  .pop .pitem:hover{color:var(--txt);}
+  .pop .pitem.on{background:rgba(41,98,255,.16); border-color:#2f5fd8; color:#d3e2ff;}
+  .pop .pfoot{margin-top:8px; display:flex; gap:6px;}
+  .pop .pfoot button{height:24px; font-size:11.5px; padding:0 9px;}
+  .chips{display:flex; flex-wrap:wrap; gap:6px;}
+  .chip{
+    display:inline-flex; align-items:center; gap:5px;
+    padding:0 10px; height:25px; font-size:12px; border-radius:999px;
+    border:1px solid #222b36; background:#151b24; color:var(--muted); cursor:pointer; user-select:none;
+  }
+  .chip::before{content:''; width:5px; height:5px; border-radius:50%; background:#39434f;}
+  .chip:hover{color:var(--txt); border-color:#33404f;}
+  .chip.on{background:rgba(41,98,255,.14); border-color:#2f5fd8; color:#d3e2ff;}
+  .chip.on::before{background:#4d8bff;}
+  /* ---------- 图表区：铺满剩余高度 ---------- */
+  .grid{
+    flex:1 1 auto; min-height:0; overflow:auto;
+    display:grid; gap:9px; padding:9px;
+    grid-auto-rows:minmax(0,1fr);
+    grid-template-columns:repeat(2, minmax(0,1fr));
+    align-content:stretch;
+  }
+  .card{
+    background:var(--panel); border:1px solid var(--line); border-radius:8px;
+    display:flex; flex-direction:column; min-height:0; min-width:0; overflow:hidden;
+  }
+  .card.dragging{opacity:.4;}
+  body.dragging .card iframe{pointer-events:none;}
+  .card-head{
+    flex:0 0 auto; display:flex; justify-content:space-between; align-items:center; gap:8px;
+    padding:4px 7px 4px 8px; border-bottom:1px solid var(--line); background:#12171d;
+    cursor:grab;
+  }
+  .card-head:active{cursor:grabbing;}
+  .card-head .left{display:flex; align-items:center; gap:8px; min-width:0;}
+  .grip{color:#3f4a57; font-size:12px; letter-spacing:-2px; user-select:none;}
+  .tf{font-size:12px; font-weight:600; color:#c9d6e3; white-space:nowrap;}
+  .sym{font-size:11px; color:var(--muted); font-family:"SF Mono",Menlo,monospace;
+       overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .close{
+    background:transparent; border:none; color:#5f6b78; font-size:15px; line-height:1;
+    padding:1px 5px; border-radius:4px; cursor:pointer; height:auto;
+  }
+  .close:hover{background:#2a3542; color:#ff6b6b;}
+  .cd{
+    font-family:"SF Mono",Menlo,monospace; font-size:11px; line-height:1;
+    color:#7c8b9a; background:#0d1218; border:1px solid #222b36;
+    border-radius:4px; padding:3px 6px; white-space:nowrap; letter-spacing:.3px;
+  }
+  .cd.warn{color:#ffcc66; border-color:#4a3c1c; background:#1a1509;}
+  .cd.hot{color:#ff7b72; border-color:#4a2320; background:#1a0f0e;}
+  .cd.flash{animation:cdflash .7s ease-out;}
+  @keyframes cdflash{
+    0%{background:#1f3c78; border-color:#2f5fd8; color:#fff;}
+    100%{background:#0d1218; border-color:#222b36;}
+  }
+  .chart{flex:1 1 auto; min-height:0; width:100%;}
+  .chart iframe{width:100%; height:100%; border:0;}
+  /* ---------- 最大化：隐藏整个顶栏 ---------- */
+  body.maxhead header{display:none;}
+  #restore{
+    position:fixed; top:10px; right:10px; z-index:60;
+    height:26px; padding:0 10px; font-size:12px; border-radius:6px;
+    background:rgba(29,37,48,.75); border:1px solid #2c3743; color:#9fb0c0;
+    opacity:.3; transition:opacity .18s; backdrop-filter:blur(6px);
+    display:none;
+  }
+  #restore:hover{opacity:1; color:#fff; background:rgba(41,98,255,.85); border-color:rgba(41,98,255,.85);}
+  body.maxhead #restore{display:inline-flex;}
+  @media (max-width:800px){
+    body{overflow:auto;}
+    .grid{grid-template-columns:1fr !important; grid-auto-rows:320px;}
+    input[type=text]{width:140px;}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="bar">
+    <div class="brand"><b>TradingView 多周期看盘</b><em>拖动窗口标题可换位</em></div>
+    <div class="spacer"></div>
+    <div class="group">
+      <input id="sym" type="text" value="BINANCE:BTCUSDT" spellcheck="false" placeholder="交易所:代码，如 BINANCE:ETHUSDT" />
+      <button class="primary" id="go">应用</button>
+    </div>
+    <button class="ghost" id="toggle"><span id="tgsym">⌃</span><span id="tgtxt">收起</span></button>
+    <button class="ghost" id="max"><span>⛶</span><span>最大化</span></button>
+  </div>
+
+  <div class="bar" id="extra">
+    <div class="group">
+      <span class="glabel">窗口</span>
+      <select id="tfsel"></select>
+      <button id="add">添加</button>
+    </div>
+    <div class="sep"></div>
+    <div class="group">
+      <span class="glabel">指标</span>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="sep"></div>
+    <div class="group">
+      <button class="ghost" id="legend" title="显示/隐藏图表左上角图例（含指标数值）">图例 开</button>
+      <button class="ghost" id="sound" title="收盘提示音开关">声音 开</button>
+      <div class="popwrap">
+        <button class="ghost" id="ring" title="选择哪些周期收盘时响铃">响铃 全部</button>
+        <div class="pop" id="ringPanel" hidden></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bar">
+    <div class="group">
+      <span class="glabel">分类</span>
+      <div class="cats" id="cats"></div>
+    </div>
+    <div class="sep"></div>
+    <div class="group presets" id="presets"></div>
+  </div>
+</header>
+
+<main class="grid" id="grid"></main>
+
+<button id="restore" title="退出最大化（Esc）">⤡ 退出最大化</button>
+
+<script src="https://s3.tradingview.com/tv.js"></script>
+<script>
+(function(){
+  var INTERVALS = [
+    {v:'1',   t:'1 分'},
+    {v:'3',   t:'3 分'},
+    {v:'5',   t:'5 分'},
+    {v:'15',  t:'15 分'},
+    {v:'30',  t:'30 分'},
+    {v:'60',  t:'1 小时'},
+    {v:'120', t:'2 小时'},
+    {v:'240', t:'4 小时'},
+    {v:'720', t:'12 小时'},
+    {v:'D',   t:'日线'},
+    {v:'W',   t:'周线'}
+  ];
+  var CATS = [
+    {k:'crypto', t:'加密', list:[
+      {t:'BTC',  s:'BINANCE:BTCUSDT'},
+      {t:'ETH',  s:'BINANCE:ETHUSDT'},
+      {t:'SOL',  s:'BINANCE:SOLUSDT'},
+      {t:'BNB',  s:'BINANCE:BNBUSDT'},
+      {t:'XRP',  s:'BINANCE:XRPUSDT'},
+      {t:'DOGE', s:'BINANCE:DOGEUSDT'}
+    ]},
+    {k:'cn', t:'A股', list:[
+      {t:'上证指数', s:'SSE:000001'},
+      {t:'深证成指', s:'SZSE:399001'},
+      {t:'沪深300',  s:'SSE:000300'},
+      {t:'创业板指', s:'SZSE:399006'},
+      {t:'科创50',   s:'SSE:000688'},
+      {t:'中证500',  s:'SSE:000905'}
+    ]},
+    {k:'us', t:'美股', list:[
+      {t:'标普500', s:'SP:SPX'},
+      {t:'纳指100', s:'NASDAQ:NDX'},
+      {t:'道指',    s:'DJ:DJI'},
+      {t:'英伟达',  s:'NASDAQ:NVDA'},
+      {t:'特斯拉',  s:'NASDAQ:TSLA'},
+      {t:'苹果',    s:'NASDAQ:AAPL'}
+    ]},
+    {k:'fx', t:'外汇', list:[
+      {t:'EURUSD', s:'FX:EURUSD'},
+      {t:'USDJPY', s:'FX:USDJPY'},
+      {t:'GBPUSD', s:'FX:GBPUSD'},
+      {t:'AUDUSD', s:'FX:AUDUSD'},
+      {t:'USDCNH', s:'FX:USDCNH'},
+      {t:'DXY',    s:'TVC:DXY'}
+    ]},
+    {k:'cmdty', t:'商品', list:[
+      {t:'黄金', s:'OANDA:XAUUSD'},
+      {t:'白银', s:'OANDA:XAGUSD'},
+      {t:'原油', s:'NYMEX:CL1!'},
+      {t:'铜',   s:'COMEX:HG1!'}
+    ]},
+    {k:'idx', t:'指数', list:[
+      {t:'恒生',   s:'TVC:HSI'},
+      {t:'日经225', s:'TVC:NI225'},
+      {t:'德国DAX', s:'TVC:DAX'},
+      {t:'VIX',    s:'TVC:VIX'},
+      {t:'美债10Y', s:'TVC:US10Y'}
+    ]}
+  ];
+  // 超级趋势置首位且默认开启；成交量常开
+  var STUDIES = [
+    {id:'STD;Supertrend',       t:'超级趋势', on:true},
+    {id:'BB@tv-basicstudies',   t:'布林带'},
+    {id:'MACD@tv-basicstudies', t:'MACD'},
+    {id:'RSI@tv-basicstudies',  t:'RSI'},
+    {id:'Stochastic@tv-basicstudies', t:'KDJ/随机'},
+    {id:'CCI@tv-basicstudies',  t:'CCI'}
+  ];
+  var BASE_STUDIES = [];
+
+  var grid   = document.getElementById('grid');
+  var input  = document.getElementById('sym');
+  var tfsel  = document.getElementById('tfsel');
+  var extra  = document.getElementById('extra');
+  var currentSymbol = 'BINANCE:BTCUSDT';
+  var showLegend = true;    // 默认显示图例（状态会记忆）
+  (function(){
+    var v = null;
+    try { v = localStorage.getItem('tv_mtf_legend'); } catch(e){}
+    if (v === '0') { showLegend = false; }
+    if (v === '1') { showLegend = true; }
+  })();
+  var active = {};
+  var charts = [];
+  var seq = 0;
+  var dragEl = null;
+
+  function labelOf(v){
+    for (var i=0;i<INTERVALS.length;i++){ if (INTERVALS[i].v === v) return INTERVALS[i].t; }
+    return v;
+  }
+
+  /* ---------- 布局：铺满可用高度 ---------- */
+  function layout(){
+    var n = charts.length;
+    var cols = n <= 1 ? 1 : (n <= 4 ? 2 : 3);
+    var rows = Math.max(1, Math.ceil(n / cols));
+    grid.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0,1fr))';
+    grid.style.gridTemplateRows = 'repeat(' + rows + ', minmax(0,1fr))';
+  }
+
+  /* ---------- K 线收盘倒计时 ---------- */
+  var IV_MS = {
+    '1':60000, '3':180000, '5':300000, '15':900000, '30':1800000,
+    '60':3600000, '120':7200000, '240':14400000, '720':43200000,
+    'D':86400000, 'W':604800000
+  };
+  var WEEK_ANCHOR = Date.UTC(1970, 0, 5); // 1970-01-05 周一
+
+  function msLeft(iv){
+    var now = Date.now();
+    if (iv === 'W') { return 604800000 - ((now - WEEK_ANCHOR) % 604800000); }
+    if (iv === 'D') { return 86400000 - (now % 86400000); }
+    var u = IV_MS[iv] || 60000;
+    return u - (now % u);
+  }
+  function fmtLeft(ms){
+    var s = Math.round(ms / 1000);
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    function p(n){ return n < 10 ? '0' + n : '' + n; }
+    return h > 0 ? (h + ':' + p(m) + ':' + p(sec)) : (p(m) + ':' + p(sec));
+  }
+  var soundOn = true;
+  (function(){
+    var v = null;
+    try { v = localStorage.getItem('tv_mtf_sound'); } catch(e){}
+    if (v === '0') { soundOn = false; }
+  })();
+
+  /* 哪些周期收盘时响铃（默认全选） */
+  var ringSet = {};
+  (function(){
+    var v = null;
+    try { v = localStorage.getItem('tv_mtf_ring'); } catch(e){}
+    if (v) {
+      try {
+        JSON.parse(v).forEach(function(k){ ringSet[k] = true; });
+      } catch(e) {}
+    } else {
+      INTERVALS.forEach(function(it){ ringSet[it.v] = true; });
+    }
+  })();
+
+  /* ---- 提示音（Web Audio 合成，无需音频文件） ---- */
+  var actx = null;
+  function ensureAudio(){
+    try {
+      if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); }
+      if (actx.state === 'suspended') { actx.resume(); }
+    } catch(e){}
+  }
+  document.addEventListener('click', ensureAudio);
+  document.addEventListener('keydown', ensureAudio);
+
+  function beep(){
+    if (!soundOn) { return; }
+    ensureAudio();
+    if (!actx) { return; }
+    var t0 = actx.currentTime;
+    [880, 1318.5].forEach(function(f, i){
+      var o = actx.createOscillator();
+      var g = actx.createGain();
+      o.type = 'sine';
+      o.frequency.value = f;
+      var st = t0 + i * 0.13;
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.22, st + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.38);
+      o.connect(g);
+      g.connect(actx.destination);
+      o.start(st);
+      o.stop(st + 0.42);
+    });
+  }
+
+  function flash(c){
+    c.cd.classList.remove('flash');
+    void c.cd.offsetWidth;
+    c.cd.classList.add('flash');
+  }
+
+  /* 每 800ms 刷新一次；整点结算只认「最大周期」那个窗口 */
+  function tick(){
+    var closes = [];
+    charts.forEach(function(c){
+      if (!c.cd) { return; }
+      var ms = msLeft(c.interval);
+      var sec = ms / 1000;
+      c.cd.textContent = fmtLeft(ms);
+      c.cd.classList.toggle('warn', sec <= 60 && sec > 10);
+      c.cd.classList.toggle('hot', sec <= 10);
+      if (c.prev !== null && sec > c.prev + 0.5) { closes.push(c); }
+      c.prev = sec;
+    });
+    if (!closes.length) { return; }
+    function biggest(list){
+      var b = list[0];
+      list.forEach(function(c){
+        if ((IV_MS[c.interval] || 0) > (IV_MS[b.interval] || 0)) { b = c; }
+      });
+      return b;
+    }
+    var best = biggest(closes);
+    closes.forEach(function(c){ if (c !== best) { c.cd.classList.remove('flash'); } });
+    flash(best);
+    var allowed = closes.filter(function(c){ return ringSet[c.interval]; });
+    if (allowed.length) { beep(); }
+  }
+  setInterval(tick, 800);
+
+  /* ---------- 渲染单个图表 ---------- */
+  function mount(c){
+    c.symEl.textContent = currentSymbol;
+    c.box.innerHTML = '';
+    var studies = BASE_STUDIES.slice();
+    STUDIES.forEach(function(st){ if (active[st.id]) studies.push(st.id); });
+    try {
+      new TradingView.widget({
+        container_id: c.uid,
+        autosize: true,
+        symbol: currentSymbol,
+        interval: c.interval,
+        timezone: 'Asia/Shanghai',
+        theme: 'dark',
+        style: '1',
+        locale: 'zh_CN',
+        hide_top_toolbar: false,
+        hide_legend: !showLegend,
+        hide_side_toolbar: false,
+        allow_symbol_change: false,
+        save_image: true,
+        withdateranges: false,
+        details: false,
+        studies: studies
+      });
+    } catch (e) {
+      c.box.style.color = '#8b98a5';
+      c.box.style.fontSize = '12px';
+      c.box.style.padding = '12px';
+      c.box.textContent = '该周期加载失败，请检查网络或符号是否正确';
+    }
+  }
+  function rerenderAll(){ charts.forEach(mount); }
+
+  /* ---------- 增删窗口 ---------- */
+  function addChart(interval){
+    var uid = 'tv_' + (++seq);
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.dataset.uid = uid;
+
+    var head = document.createElement('div');
+    head.className = 'card-head';
+
+    var left = document.createElement('div');
+    left.className = 'left';
+    var grip = document.createElement('span');
+    grip.className = 'grip';
+    grip.textContent = '⠿';
+    var tf = document.createElement('span');
+    tf.className = 'tf';
+    tf.textContent = labelOf(interval);
+    var sym = document.createElement('span');
+    sym.className = 'sym';
+    left.appendChild(grip);
+    left.appendChild(tf);
+    left.appendChild(sym);
+
+    var close = document.createElement('button');
+    close.className = 'close';
+    close.title = '关闭该窗口';
+    close.textContent = '×';
+
+    var cd = document.createElement('span');
+    cd.className = 'cd';
+    cd.title = '距该周期 K 线收盘';
+    cd.textContent = '--:--';
+
+    var right = document.createElement('div');
+    right.className = 'left';
+    right.appendChild(cd);
+    right.appendChild(close);
+
+    head.appendChild(left);
+    head.appendChild(right);
+
+    var box = document.createElement('div');
+    box.className = 'chart';
+    box.id = uid;
+
+    card.appendChild(head);
+    card.appendChild(box);
+    grid.appendChild(card);
+
+    var rec = {uid:uid, interval:interval, el:card, box:box, symEl:sym, cd:cd, prev:null};
+    charts.push(rec);
+    card.__rec = rec;
+    tick();
+
+    /* 关闭 */
+    close.addEventListener('click', function(e){
+      e.stopPropagation();
+      if (charts.length <= 1) { return; }
+      var i = charts.indexOf(rec);
+      if (i > -1) { charts.splice(i, 1); }
+      card.remove();
+      layout();
+    });
+
+    /* 拖动（仅标题栏作为拖手） */
+    head.addEventListener('mousedown', function(){ card.setAttribute('draggable','true'); });
+    card.addEventListener('dragstart', function(e){
+      dragEl = card;
+      card.classList.add('dragging');
+      document.body.classList.add('dragging');
+      try { e.dataTransfer.setData('text/plain', uid); e.dataTransfer.effectAllowed = 'move'; } catch(err){}
+    });
+    card.addEventListener('dragend', function(){
+      card.classList.remove('dragging');
+      document.body.classList.remove('dragging');
+      card.removeAttribute('draggable');
+      dragEl = null;
+      syncOrder();
+      layout();
+    });
+    card.addEventListener('dragover', function(e){
+      if (!dragEl || dragEl === card) { return; }
+      e.preventDefault();
+      var r = card.getBoundingClientRect();
+      var before = (e.clientY - r.top) < r.height / 2;
+      if (before) { grid.insertBefore(dragEl, card); }
+      else { grid.insertBefore(dragEl, card.nextSibling); }
+    });
+
+    mount(rec);
+    layout();
+  }
+
+  /* 拖动后按 DOM 顺序重排 charts 数组 */
+  function syncOrder(){
+    var order = [].slice.call(grid.children);
+    charts.sort(function(a,b){
+      return order.indexOf(a.el) - order.indexOf(b.el);
+    });
+  }
+
+  /* ---------- 符号 ---------- */
+  function applySymbol(v){
+    v = (v || '').trim().toUpperCase();
+    if (!v) { return; }
+    currentSymbol = v;
+    input.value = v;
+    rerenderAll();
+  }
+  document.getElementById('go').addEventListener('click', function(){ applySymbol(input.value); });
+  input.addEventListener('keydown', function(e){ if (e.key === 'Enter') { applySymbol(input.value); } });
+
+  /* ---------- 行情分类 ---------- */
+  var pbox = document.getElementById('presets');
+  var catBox = document.getElementById('cats');
+  var activeCat = 'crypto';
+
+  function catOf(k){
+    for (var i=0;i<CATS.length;i++){ if (CATS[i].k === k) return CATS[i]; }
+    return CATS[0];
+  }
+  function renderPresets(){
+    pbox.innerHTML = '';
+    catOf(activeCat).list.forEach(function(p){
+      var btn = document.createElement('button');
+      btn.textContent = p.t;
+      btn.title = p.s;
+      if (p.s === currentSymbol) { btn.classList.add('on'); }
+      btn.addEventListener('click', function(){
+        applySymbol(p.s);
+        renderPresets();
+      });
+      pbox.appendChild(btn);
+    });
+  }
+  CATS.forEach(function(c){
+    var b = document.createElement('button');
+    b.textContent = c.t;
+    if (c.k === activeCat) { b.classList.add('on'); }
+    b.addEventListener('click', function(){
+      activeCat = c.k;
+      [].forEach.call(catBox.children, function(x){ x.classList.remove('on'); });
+      b.classList.add('on');
+      renderPresets();
+    });
+    catBox.appendChild(b);
+  });
+  renderPresets();
+
+  /* ---------- 周期下拉 ---------- */
+  INTERVALS.forEach(function(it){
+    var o = document.createElement('option');
+    o.value = it.v;
+    o.textContent = it.t;
+    tfsel.appendChild(o);
+  });
+  document.getElementById('add').addEventListener('click', function(){ addChart(tfsel.value); });
+
+  /* ---------- 图例开关（默认关闭） ---------- */
+  var lgBtn = document.getElementById('legend');
+  function syncLegendBtn(){ lgBtn.textContent = showLegend ? '图例 开' : '图例 关'; }
+  lgBtn.addEventListener('click', function(){
+    showLegend = !showLegend;
+    syncLegendBtn();
+    try { localStorage.setItem('tv_mtf_legend', showLegend ? '1' : '0'); } catch(e){}
+    rerenderAll();
+  });
+  syncLegendBtn();
+
+  /* ---------- 声音开关 ---------- */
+  var sdBtn = document.getElementById('sound');
+  function syncSoundBtn(){ sdBtn.textContent = soundOn ? '声音 开' : '声音 关'; }
+  sdBtn.addEventListener('click', function(){
+    soundOn = !soundOn;
+    syncSoundBtn();
+    try { localStorage.setItem('tv_mtf_sound', soundOn ? '1' : '0'); } catch(e){}
+    if (soundOn) { ensureAudio(); beep(); }
+  });
+  syncSoundBtn();
+
+  /* ---------- 响铃周期选择 ---------- */
+  var ringBtn = document.getElementById('ring');
+  var ringPanel = document.getElementById('ringPanel');
+
+  function saveRing(){
+    try {
+      var arr = INTERVALS.filter(function(it){ return ringSet[it.v]; })
+                          .map(function(it){ return it.v; });
+      localStorage.setItem('tv_mtf_ring', JSON.stringify(arr));
+    } catch(e){}
+  }
+  function ringSummary(){
+    var on = INTERVALS.filter(function(it){ return ringSet[it.v]; }).length;
+    ringBtn.textContent = on === INTERVALS.length ? '响铃 全部'
+                        : (on === 0 ? '响铃 无' : '响铃 ' + on + ' 个');
+  }
+  function buildPanel(){
+    ringPanel.innerHTML = '';
+    var t = document.createElement('div');
+    t.className = 'ptitle';
+    t.textContent = '收盘时需要响铃的周期';
+    var list = document.createElement('div');
+    list.className = 'plist';
+    INTERVALS.forEach(function(it){
+      var s = document.createElement('span');
+      s.className = 'pitem' + (ringSet[it.v] ? ' on' : '');
+      s.textContent = it.t;
+      s.addEventListener('click', function(e){
+        e.stopPropagation();
+        ringSet[it.v] = !ringSet[it.v];
+        s.classList.toggle('on', !!ringSet[it.v]);
+        saveRing();
+        ringSummary();
+      });
+      list.appendChild(s);
+    });
+    var foot = document.createElement('div');
+    foot.className = 'pfoot';
+    var bAll = document.createElement('button');
+    bAll.textContent = '全选';
+    bAll.addEventListener('click', function(e){
+      e.stopPropagation();
+      INTERVALS.forEach(function(it){ ringSet[it.v] = true; });
+      saveRing(); buildPanel(); ringSummary();
+    });
+    var bNone = document.createElement('button');
+    bNone.textContent = '都不响';
+    bNone.addEventListener('click', function(e){
+      e.stopPropagation();
+      INTERVALS.forEach(function(it){ ringSet[it.v] = false; });
+      saveRing(); buildPanel(); ringSummary();
+    });
+    foot.appendChild(bAll);
+    foot.appendChild(bNone);
+    ringPanel.appendChild(t);
+    ringPanel.appendChild(list);
+    ringPanel.appendChild(foot);
+  }
+  ringBtn.addEventListener('click', function(e){
+    e.stopPropagation();
+    ringPanel.hidden = !ringPanel.hidden;
+  });
+  document.addEventListener('click', function(e){
+    if (!ringPanel.hidden && !ringPanel.contains(e.target) && e.target !== ringBtn) {
+      ringPanel.hidden = true;
+    }
+  });
+  buildPanel();
+  ringSummary();
+
+  /* ---------- 指标 chips ---------- */
+  var cbox = document.getElementById('chips');
+  STUDIES.forEach(function(st){
+    if (st.on) { active[st.id] = true; }
+    var chip = document.createElement('span');
+    chip.className = 'chip' + (st.on ? ' on' : '');
+    chip.textContent = st.t;
+    chip.addEventListener('click', function(){
+      active[st.id] = !active[st.id];
+      chip.classList.toggle('on', !!active[st.id]);
+      rerenderAll();
+    });
+    cbox.appendChild(chip);
+  });
+
+  /* ---------- 顶栏折叠 ---------- */
+  var toggle = document.getElementById('toggle');
+  var tgsym  = document.getElementById('tgsym');
+  var tgtxt  = document.getElementById('tgtxt');
+  function setCollapsed(on){
+    document.body.classList.toggle('collapsed', on);
+    tgsym.textContent = on ? '⌄' : '⌃';
+    tgtxt.textContent = on ? '展开' : '收起';
+    toggle.title = on ? '展开顶部选项' : '收起顶部选项';
+    try { localStorage.setItem('tv_mtf_collapsed', on ? '1' : '0'); } catch(e){}
+  }
+  toggle.addEventListener('click', function(){
+    setCollapsed(!document.body.classList.contains('collapsed'));
+  });
+  var saved = null;
+  try { saved = localStorage.getItem('tv_mtf_collapsed'); } catch(e){}
+  setCollapsed(saved === '1');
+
+  /* ---------- 最大化：隐藏整个顶栏 ---------- */
+  var maxBtn  = document.getElementById('max');
+  var restore = document.getElementById('restore');
+  function setMax(on){
+    document.body.classList.toggle('maxhead', on);
+    if (on && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+      try { document.documentElement.requestFullscreen(); } catch(e){}
+    }
+    if (!on && document.fullscreenElement) {
+      try { document.exitFullscreen(); } catch(e){}
+    }
+    layout();
+  }
+  maxBtn.addEventListener('click', function(){ setMax(true); });
+  restore.addEventListener('click', function(){ setMax(false); });
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape' && document.body.classList.contains('maxhead')) { setMax(false); }
+  });
+
+  /* ---------- 启动：默认 5/15/1h/4h ---------- */
+  ['5','15','60','240'].forEach(addChart);
+})();
+</script>
+</body>
+</html>
