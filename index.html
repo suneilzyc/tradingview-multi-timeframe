@@ -57,6 +57,8 @@
   }
   .cats button:hover{color:var(--txt); background:#1a212b;}
   .cats button.on{color:#fff; background:#22304a; border-color:#2f5fd8;}
+  .chev{width:10px; height:10px; flex:0 0 auto; display:block; transition:transform .18s ease;}
+  button.ghost svg{display:block;}
   .popwrap{position:relative;}
   .pop{
     position:absolute; top:34px; right:0; z-index:80; width:230px;
@@ -155,7 +157,7 @@
       <input id="sym" type="text" value="BINANCE:BTCUSDT" spellcheck="false" placeholder="交易所:代码，如 BINANCE:ETHUSDT" />
       <button class="primary" id="go">应用</button>
     </div>
-    <button class="ghost" id="toggle"><span id="tgsym">⌃</span><span id="tgtxt">收起</span></button>
+    <button class="ghost" id="toggle"><svg id="tgsym" class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 6.2L5 3.2l3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="tgtxt">收起</span></button>
     <button class="ghost" id="max"><span>⛶</span><span>最大化</span></button>
     <button class="ghost" id="reload" title="整页刷新，恢复到默认状态"><span>⟳</span><span>刷新</span></button>
   </div>
@@ -716,7 +718,7 @@
   var tgtxt  = document.getElementById('tgtxt');
   function setCollapsed(on){
     document.body.classList.toggle('collapsed', on);
-    tgsym.textContent = on ? '⌄' : '⌃';
+    tgsym.style.transform = on ? 'rotate(180deg)' : 'rotate(0deg)';
     tgtxt.textContent = on ? '展开' : '收起';
     toggle.title = on ? '展开顶部选项' : '收起顶部选项';
     try { localStorage.setItem('tv_mtf_collapsed', on ? '1' : '0'); } catch(e){}
