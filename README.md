@@ -309,3 +309,28 @@ launchctl load   ~/Library/LaunchAgents/com.suneil.stwatch.plist   # 启
 - 加仓区 = ST 线到 ST 线 ± 0.3 ATR 之间；减仓位 = ST 线 ± 1.5 / 2.5 ATR；止损 = ST 线本身（收盘确认）。
 - 已越过的减仓位会标「✓已越过」，方便判断现在是第几档。
 - 参数写死在脚本顶部附近（`0.3 / 1.5 / 2.5`），不同标的波动率不同，需要自己调。
+
+### 飞书双向查询（应用机器人）
+
+`scripts/st_bot.py` 让飞书里的机器人能直接回话（发「状态」就回一段复盘）：
+
+| 命令 | 作用 |
+| --- | --- |
+| `python3 scripts/st_bot.py` | 常驻轮询，每 20 秒看一次群里的新消息并回复 |
+| `python3 scripts/st_bot.py --once` | 只跑一轮，用于测试 |
+| `python3 scripts/st_bot.py --say "文本"` | 主动往群里推一条 |
+
+配置文件 `~/.stwatch.json`（权限 600）：
+
+```json
+{
+  "feishu_app_id": "cli_xxx",
+  "feishu_app_secret": "xxx",
+  "feishu_chat_id": "oc_xxx",
+  "feishu_webhook": "https://open.feishu.cn/open-apis/bot/v2/hook/xxx"
+}
+```
+
+- `feishu_webhook` 走自定义机器人，无需鉴权，适合 5 分钟级单向告警。
+- `feishu_app_id/secret/chat_id` 走应用机器人，支持「发一句话要结论」的双向查询，需要自建应用并开通 `im:message`、`im:message:send_as_bot`、`im:chat:readonly` 权限。
+- 消息里的标的与周期可以改：「ETHUSDT 15m」「状态」「做T」都能识别。
