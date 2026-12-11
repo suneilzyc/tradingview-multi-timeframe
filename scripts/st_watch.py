@@ -11,6 +11,7 @@ SuperTrend 多周期盯盘脚本
 """
 
 import json
+import os
 import sys
 import time
 import urllib.request
@@ -282,6 +283,48 @@ def analyze(symbol, tf="5m"):
     return "\n".join(lines), bool(events)
 
 
+# ---- 飞书推送（自定义机器人 Webhook，无需登录态，适合 launchd 常驻）----
+CONFIG_PATH = os.path.expanduser("~/.stwatch.json")
+
+
+def load_config():
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def feishu_push(text):
+    """向飞书自定义机器人 webhook 推送文本；返回 True 表示成功。"""
+    cfg = load_config()
+    url = os.environ.get("ST_FEISHU_WEBHOOK") or cfg.get("feishu_webhook")
+    if not url:
+        return False
+    payload = {"msg_type": "text", "content": {"text": text}}
+    secret = os.environ.get("ST_FEISHU_SECRET") or cfg.get("feishu_secret")
+    if secret:
+        import base64
+        import hashlib
+        import hmac
+        import time as _t
+        ts = str(int(_t.time()))
+        sign_str = f"{ts}\n{secret}".encode("utf-8")
+        sign = base64.b64encode(hmac.new(sign_str, b"", hashlib.sha256).digest()).decode()
+        payload["timestamp"] = ts
+        payload["sign"] = sign
+    try:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(url, data=body,
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            resp = json.loads(r.read().decode("utf-8"))
+        return resp.get("code", resp.get("StatusCode", 0)) == 0
+    except Exception as e:
+        print(f"[飞书推送失败] {e}")
+        return False
+
+
 def notify(title, text):
     try:
         import subprocess
@@ -315,9 +358,10 @@ def main():
     print("ALERT=" + ("1" if alert else "0"))
     if do_notify and alert:
         head = [x.strip() for x in report.splitlines()]
-        keep = [x for x in head if x.startswith(("1h", "5m", "3m", "做T价位"))]
+        keep = [x for x in head if x.startswith(("1h", "5m", "3m", "做T价位", "5m RSI", "3m RSI"))]
         summary = " / ".join(keep)[:180]
         notify("盯盘信号 " + symbol, summary)
+        feishu_push(f"【盯盘信号 {symbol}】\n" + report)
 
 
 if __name__ == "__main__":
