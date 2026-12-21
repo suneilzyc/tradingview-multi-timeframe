@@ -201,7 +201,8 @@
 <script src="https://s3.tradingview.com/tv.js"></script>
 <script>
 (function(){
-  var INTERVALS = [
+  /* 交易类（加密/外汇/商品）沿用原多周期分钟线 */
+  var TRADE_INTERVALS = [
     {v:'1',   t:'1 分'},
     {v:'3',   t:'3 分'},
     {v:'5',   t:'5 分'},
@@ -214,8 +215,15 @@
     {v:'D',   t:'日线'},
     {v:'W',   t:'周线'}
   ];
+  /* 指数类（A股/美股/海外指数）用日/周/月/年 */
+  var INDEX_INTERVALS = [
+    {v:'D',   t:'日线'},
+    {v:'W',   t:'周线'},
+    {v:'M',   t:'月线'},
+    {v:'Y',   t:'年线'}
+  ];
   var CATS = [
-    {k:'crypto', t:'加密', list:[
+    {k:'crypto', t:'加密', grp:'trade', list:[
       {t:'BTC',  s:'BINANCE:BTCUSDT'},
       {t:'ETH',  s:'BINANCE:ETHUSDT'},
       {t:'SOL',  s:'BINANCE:SOLUSDT'},
@@ -223,23 +231,7 @@
       {t:'XRP',  s:'BINANCE:XRPUSDT'},
       {t:'DOGE', s:'BINANCE:DOGEUSDT'}
     ]},
-    {k:'cn', t:'A股', list:[
-      {t:'上证指数', s:'SSE:000001'},
-      {t:'深证成指', s:'SZSE:399001'},
-      {t:'沪深300',  s:'SSE:000300'},
-      {t:'创业板指', s:'SZSE:399006'},
-      {t:'科创50',   s:'SSE:000688'},
-      {t:'中证500',  s:'SSE:000905'}
-    ]},
-    {k:'us', t:'美股', list:[
-      {t:'标普500', s:'SP:SPX'},
-      {t:'纳指100', s:'NASDAQ:NDX'},
-      {t:'道指',    s:'DJ:DJI'},
-      {t:'英伟达',  s:'NASDAQ:NVDA'},
-      {t:'特斯拉',  s:'NASDAQ:TSLA'},
-      {t:'苹果',    s:'NASDAQ:AAPL'}
-    ]},
-    {k:'fx', t:'外汇', list:[
+    {k:'fx', t:'外汇', grp:'trade', list:[
       {t:'EURUSD', s:'FX:EURUSD'},
       {t:'USDJPY', s:'FX:USDJPY'},
       {t:'GBPUSD', s:'FX:GBPUSD'},
@@ -247,13 +239,29 @@
       {t:'USDCNH', s:'FX:USDCNH'},
       {t:'DXY',    s:'TVC:DXY'}
     ]},
-    {k:'cmdty', t:'商品', list:[
+    {k:'cmdty', t:'商品', grp:'trade', list:[
       {t:'黄金', s:'OANDA:XAUUSD'},
       {t:'白银', s:'OANDA:XAGUSD'},
       {t:'原油', s:'NYMEX:CL1!'},
       {t:'铜',   s:'COMEX:HG1!'}
     ]},
-    {k:'idx', t:'指数', list:[
+    {k:'cn', t:'A股', grp:'index', list:[
+      {t:'上证指数', s:'SSE:000001'},
+      {t:'深证成指', s:'SZSE:399001'},
+      {t:'沪深300',  s:'SSE:000300'},
+      {t:'创业板指', s:'SZSE:399006'},
+      {t:'科创50',   s:'SSE:000688'},
+      {t:'中证500',  s:'SSE:000905'}
+    ]},
+    {k:'us', t:'美股', grp:'index', list:[
+      {t:'标普500', s:'SP:SPX'},
+      {t:'纳指100', s:'NASDAQ:NDX'},
+      {t:'道指',    s:'DJ:DJI'},
+      {t:'英伟达',  s:'NASDAQ:NVDA'},
+      {t:'特斯拉',  s:'NASDAQ:TSLA'},
+      {t:'苹果',    s:'NASDAQ:AAPL'}
+    ]},
+    {k:'idx', t:'指数', grp:'index', list:[
       {t:'恒生',   s:'TVC:HSI'},
       {t:'日经225', s:'TVC:NI225'},
       {t:'德国DAX', s:'TVC:DAX'},
@@ -289,7 +297,8 @@
   var dragEl = null;
 
   function labelOf(v){
-    for (var i=0;i<INTERVALS.length;i++){ if (INTERVALS[i].v === v) return INTERVALS[i].t; }
+    var all = TRADE_INTERVALS.concat(INDEX_INTERVALS);
+    for (var i=0;i<all.length;i++){ if (all[i].v === v) return all[i].t; }
     return v;
   }
 
@@ -306,7 +315,7 @@
   var IV_MS = {
     '1':60000, '3':180000, '5':300000, '15':900000, '30':1800000,
     '60':3600000, '120':7200000, '240':14400000, '720':43200000,
-    'D':86400000, 'W':604800000
+    'D':86400000, 'W':604800000, 'M':2629800000, 'Y':31557600000
   };
   var WEEK_ANCHOR = Date.UTC(1970, 0, 5); // 1970-01-05 周一
 
@@ -340,7 +349,7 @@
         JSON.parse(v).forEach(function(k){ ringSet[k] = true; });
       } catch(e) {}
     } else {
-      INTERVALS.forEach(function(it){ ringSet[it.v] = true; });
+      TRADE_INTERVALS.forEach(function(it){ ringSet[it.v] = true; });
     }
   })();
 
@@ -567,6 +576,9 @@
     for (var i=0;i<CATS.length;i++){ if (CATS[i].k === k) return CATS[i]; }
     return CATS[0];
   }
+  function intervalsOf(cat){ return cat.grp === 'index' ? INDEX_INTERVALS : TRADE_INTERVALS; }
+  function curIntervals(){ return intervalsOf(catOf(activeCat)); }
+  function defaultIntervals(cat){ return cat.grp === 'index' ? ['D','W','M','Y'] : ['5','15','60','240']; }
   function renderPresets(){
     pbox.innerHTML = '';
     catOf(activeCat).list.forEach(function(p){
@@ -581,27 +593,40 @@
       pbox.appendChild(btn);
     });
   }
+  function fillDropdown(){
+    tfsel.innerHTML = '';
+    curIntervals().forEach(function(it){
+      var o = document.createElement('option');
+      o.value = it.v;
+      o.textContent = it.t;
+      tfsel.appendChild(o);
+    });
+  }
+  function rebuild(){
+    charts.forEach(function(c){ c.el.remove(); });
+    charts = [];
+    defaultIntervals(catOf(activeCat)).forEach(addChart);
+    fillDropdown();
+    buildPanel();
+    ringSummary();
+  }
   CATS.forEach(function(c){
     var b = document.createElement('button');
     b.textContent = c.t;
     if (c.k === activeCat) { b.classList.add('on'); }
     b.addEventListener('click', function(){
+      if (c.k === activeCat) { return; }
       activeCat = c.k;
       [].forEach.call(catBox.children, function(x){ x.classList.remove('on'); });
       b.classList.add('on');
-      renderPresets();
+      rebuild();
     });
     catBox.appendChild(b);
   });
   renderPresets();
 
   /* ---------- 周期下拉 ---------- */
-  INTERVALS.forEach(function(it){
-    var o = document.createElement('option');
-    o.value = it.v;
-    o.textContent = it.t;
-    tfsel.appendChild(o);
-  });
+  fillDropdown();
   document.getElementById('add').addEventListener('click', function(){ addChart(tfsel.value); });
 
   /* ---------- 图例开关（默认关闭） ---------- */
@@ -632,14 +657,14 @@
 
   function saveRing(){
     try {
-      var arr = INTERVALS.filter(function(it){ return ringSet[it.v]; })
+      var arr = curIntervals().filter(function(it){ return ringSet[it.v]; })
                           .map(function(it){ return it.v; });
       localStorage.setItem('tv_mtf_ring', JSON.stringify(arr));
     } catch(e){}
   }
   function ringSummary(){
-    var on = INTERVALS.filter(function(it){ return ringSet[it.v]; }).length;
-    ringBtn.textContent = on === INTERVALS.length ? '响铃 全部'
+    var on = curIntervals().filter(function(it){ return ringSet[it.v]; }).length;
+    ringBtn.textContent = on === curIntervals().length ? '响铃 全部'
                         : (on === 0 ? '响铃 无' : '响铃 ' + on + ' 个');
   }
   function buildPanel(){
@@ -649,7 +674,7 @@
     t.textContent = '收盘时需要响铃的周期';
     var list = document.createElement('div');
     list.className = 'plist';
-    INTERVALS.forEach(function(it){
+    curIntervals().forEach(function(it){
       var s = document.createElement('span');
       s.className = 'pitem' + (ringSet[it.v] ? ' on' : '');
       s.textContent = it.t;
@@ -668,14 +693,14 @@
     bAll.textContent = '全选';
     bAll.addEventListener('click', function(e){
       e.stopPropagation();
-      INTERVALS.forEach(function(it){ ringSet[it.v] = true; });
+      curIntervals().forEach(function(it){ ringSet[it.v] = true; });
       saveRing(); buildPanel(); ringSummary();
     });
     var bNone = document.createElement('button');
     bNone.textContent = '都不响';
     bNone.addEventListener('click', function(e){
       e.stopPropagation();
-      INTERVALS.forEach(function(it){ ringSet[it.v] = false; });
+      curIntervals().forEach(function(it){ ringSet[it.v] = false; });
       saveRing(); buildPanel(); ringSummary();
     });
     foot.appendChild(bAll);
@@ -753,8 +778,8 @@
     if (e.key === 'Escape' && document.body.classList.contains('maxhead')) { setMax(false); }
   });
 
-  /* ---------- 启动：默认 5/15/1h/4h ---------- */
-  ['5','15','60','240'].forEach(addChart);
+  /* ---------- 启动：按当前分类建默认周期窗口 ---------- */
+  rebuild();
 })();
 </script>
 </body>
